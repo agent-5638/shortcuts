@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
-from sys import stdout
-o=["0123456","0123456","xyz","abc"]
-print(" "*120,end="")
-print("           x     0123__aaaaaxxxxx______",end="\r")
-print("           x        0123____________-xy",end="\r")
+from sys import stdout,stdin
+RESET = bytes([ 0xfe , 0x01 ])
+START  = 12 *b" "
+END    = 12 *b" "
+DISPLAY_NCHAR = 32
+data=stdin.buffer.read(32)
+stdout.buffer.write(RESET)
+stdout.buffer.write( data[:16] + END )
+stdout.buffer.write( START + data[16:] )
