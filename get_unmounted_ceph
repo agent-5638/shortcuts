@@ -1,0 +1,14 @@
+#!/bin/env python3
+from subprocess import check_output,check_call
+mounted   = check_output([ 'findmnt', '-A', '-t', 'ceph', '-o', 'TARGET',"-n" ]).strip().split(b"\n")
+available = check_output([ 'findmnt', '-A', '-t', 'ceph', '-o', 'TARGET',"-n","--fstab" ]).strip().split(b"\n")
+
+fs2mount=[]
+for i in available:
+    if i not in mounted:
+        fs2mount.append(i)
+from sys import stdout
+for i in fs2mount:
+    stdout.buffer.write(i+b'\n')
+
+
