@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 
 from math import inf
-TIMEOUT_MISSING_0=180
-TIMEOUT_MISSING_1=inf
+TIMEOUT_WAITING_0=180 # means timeout while waiting for 0 nodes missing
+TIMEOUT_WAITING_1=inf # means timeout while waiting for 1 nodes missing
 PEXPECT_TIMEOUT=3600
 from time import time
 import pexpect
@@ -25,20 +25,20 @@ def get_key():
 def time_left(t0,timeout):
     return timeout + t0 - time()
 
-def time_left_missing_0(t0):
-    return time_left(t0,TIMEOUT_MISSING_0)
+def time_left_waiting_0(t0):
+    return time_left(t0,TIMEOUT_WAITING_0)
 
-def time_left_missing_1(t0):
-    return time_left(t0,TIMEOUT_MISSING_1)
+def time_left_waiting_1(t0):
+    return time_left(t0,TIMEOUT_WAITING_1)
 
 def timeout(t0,timeout):
     return time_left(t0,timeout) <= 0
 
-def timeout_missing_0(t0):
-    return timeout(t0,TIMEOUT_MISSING_0)
+def timeout_waiting_0(t0):
+    return timeout(t0,TIMEOUT_WAITING_0)
 
-def timeout_missing_1(t0):
-    return timeout(t0,TIMEOUT_MISSING_1)
+def timeout_waiting_1(t0):
+    return timeout(t0,TIMEOUT_WAITING_1)
 
 class HostChecker():
     def __init__(self,hosts):
@@ -119,12 +119,12 @@ def main():
     t0=time()
     tp=t0
     if not args.no_waiting:
-        while     not (timeout_missing_0(t0) and hc.get_num_not_read2unlock_nor_online() == 0) \
-              and not (timeout_missing_1(t0) and hc.get_num_not_read2unlock_nor_online() == 1):
+        while     not (timeout_waiting_0(t0) and hc.get_num_not_read2unlock_nor_online() == 0) \
+              and not (timeout_waiting_1(t0) and hc.get_num_not_read2unlock_nor_online() == 1):
             # tell the user what is going on
             if time()-tp > 5:
-                timeoutmsg  = '' if timeout_missing_0(t0) else f'(waiting {time_left_missing_0(t0)}[s] for all nodes)'
-                timeoutmsg += '' if timeout_missing_1(t0) else f'(waiting {time_left_missing_1(t0)}[s] for all-1 nodes)'
+                timeoutmsg  = '' if timeout_waiting_0(t0) else f'(waiting {time_left_waiting_0(t0)}[s] for all nodes)'
+                timeoutmsg += '' if timeout_waiting_1(t0) else f'(waiting {time_left_waiting_1(t0)}[s] for all-1 nodes)'
                 print(f"waiting for hosts{timeoutmsg}: {hc.get_hosts_not_ready_nor_online()}")
                 tp=time()
             # wait a bit
