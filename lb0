@@ -1,0 +1,13 @@
+#!/bin/sh
+if [[ "$1" != "" ]];then
+a=",$1"
+else
+a=""
+fi
+cmd="lsblk -n -o tran,name,label,fsroots$a -e43,1"
+if ! $cmd; then
+    if  $cmd 2>&1 | grep -q "unknown column" ;then
+        echo valid columns are:
+        lsblk --list-columns
+    fi
+fi
