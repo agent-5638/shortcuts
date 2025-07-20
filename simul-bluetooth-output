@@ -1,0 +1,9 @@
+#!/bin/sh
+if ! pactl set-port-latency-offset bluez_card.0C_A6_94_37_E4_AF speaker-output 160000;then
+    echo error
+    exit
+fi
+if ! pactl list modules short|grep -q sink_name\=master-simul;then
+pactl load-module module-combine-sink sink_name=master-simul slaves=alsa_output.pci-0000_00_1b.0.analog-stereo,bluez_sink.0C_A6_94_37_E4_AF.a2dp_sink
+fi
+pactl set-default-sink master-simul
