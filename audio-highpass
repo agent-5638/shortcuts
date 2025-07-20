@@ -1,0 +1,5 @@
+#!/bin/sh
+if ! pactl list modules short|grep -q sink_name\=master-filtered;then
+    pactl load-module module-ladspa-sink sink_name=master-filtered plugin=mbeq_1197 label=mbeq control=-40,-40,-40,-12,-6,-3,0,0,0,0,0,0,0,0,0
+fi
+pactl set-default-sink master-filtered
