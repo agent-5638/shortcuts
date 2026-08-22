@@ -24,3 +24,4 @@ end
 xset r rate 130 125
 xrdb -override ~/.Xresources
 xinput set-prop 'Logitech Bluetooth Mouse M555b Mouse' --type=int 'libinput Middle Emulation Enabled' 1
+xinput set-button-map 'Logitech USB-PS/2 Optical Mouse' 1 2 3 4 5 6 7 5 4 2 11 12
