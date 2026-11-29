@@ -2,7 +2,9 @@
 set gitpack $argv[1]
 echo checking gitpack: $gitpack
 gsp -f ~/.gitpacks/$gitpack  -C '\
-gd --quiet --exit-code refs/remotes/github/(ghb) -- 
+set -l local_head (git rev-parse --verify --quiet HEAD)
+and set -l github_head (git rev-parse --verify --quiet refs/remotes/github/(ghb))
+and test "$local_head" = "$github_head"
 and begin
     echo -n 1b5b306d|xxd -p -r
     echo -n (pwd)" = "
