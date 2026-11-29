@@ -12,7 +12,7 @@ from pylib.du import ptb
 #from pylib.du import dd
 from pylib.argparse_utils import PassThroughArgumentParser,Action_disable,Action_set,Action_store_true_no_pass
 
-py_escape_seq_pattern  =  R('((\x1B\[([0-9]{1,2}([;][0-9]{1,2})?)?[mK]){1,4})') # 4 x "("
+py_escape_seq_pattern  =  R(r'((\x1B\[([0-9]{1,2}([;][0-9]{1,2})?)?[mK]){1,4})') # 4 x "("
 
 def parse_args():
     output_conversions = {
@@ -84,7 +84,7 @@ def main():
     b = (sep+part_pat).n('*')
     old_branch = a + old_part + b
     old_branch=py_escape_seq_pattern.n('?')+old_branch+py_escape_seq_pattern.n('?')
-    space=R('\s*')
+    space=R(r'\s*')
     old_branch=R('^')+space+old_branch+space+R('$')
     formatstring = \
     '%(color:blue)%(refname:short)%(color:white)|'\

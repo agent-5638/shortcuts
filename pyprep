@@ -9,7 +9,7 @@ import sys
 sys.path.insert(0,"/var/src/pylib")
 from pylib.log_utils import shorten_msg
 
-MULTI_LINE_COMMENT_START = "(?P<c_start>[/][*]|--\[\[)"
+MULTI_LINE_COMMENT_START = r"(?P<c_start>[/][*]|--\[\[)"
 MLCS=MULTI_LINE_COMMENT_START
 MULTI_LINE_COMMENT_END = "(?P<c_end>[*][/]|[]][]])"
 MLCE=MULTI_LINE_COMMENT_END
