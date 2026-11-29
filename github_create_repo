@@ -1,12 +1,62 @@
 #!/usr/bin/python3
-from sys import argv
-from os.path import expanduser
-import github
+from argparse import ArgumentParser
+from getpass import GetPassWarning, getpass
+from sys import stderr, stdin
+from warnings import catch_warnings, simplefilter
 
-with open(expanduser("~/.github_username")) as f:
-    github_username=f.read().strip()
+from github import Auth, Github, GithubException
 
-passwd=input('enter pass:')
-gh=github.MainClass.Github(login_or_token=github_username, password=passwd)
-user=gh.get_user()
-user.create_repo(argv[1], private=False,  auto_init=False)
+parser = ArgumentParser(description="Create empty public GitHub repositories.")
+parser.add_argument("repositories", nargs="+", metavar="REPOSITORY")
+token_options = parser.add_mutually_exclusive_group()
+token_options.add_argument(
+    "-T", "--token-stdin",
+    action="store_true",
+    help="read the GitHub token from stdin instead of prompting",
+)
+token_options.add_argument(
+    "-t", "--token",
+    metavar="TOKEN",
+    help="take the GitHub token as a command-line argument",
+)
+parser.add_argument(
+    "-g", "--github-account",
+    required=True,
+    metavar="ACCOUNT",
+    help="GitHub account that owns the token",
+)
+args = parser.parse_args()
+
+account = args.github_account.strip()
+if not account:
+    parser.error("a GitHub account is required")
+
+if args.token is not None:
+    token = args.token.strip()
+elif args.token_stdin:
+    token = stdin.readline().strip()
+else:
+    try:
+        with catch_warnings():
+            simplefilter("error", GetPassWarning)
+            token = getpass("GitHub token: ").strip()
+    except (EOFError, GetPassWarning):
+        parser.error("could not read a hidden token prompt; supply the token via -T")
+if not token:
+    parser.error("a GitHub token is required")
+
+gh = Github(auth=Auth.Token(token))
+user = gh.get_user()
+login = user.login
+if login.casefold() != account.casefold():
+    parser.error(f"the token belongs to {login}, but the requested account is {account}")
+
+failed = False
+for repository in args.repositories:
+    try:
+        user.create_repo(repository, private=False, auto_init=False)
+    except GithubException as exc:
+        print(f"{repository}: {exc}", file=stderr)
+        failed = True
+if failed:
+    raise SystemExit(1)
