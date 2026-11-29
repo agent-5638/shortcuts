@@ -44,7 +44,7 @@ def target(target_to_push,targets):
   found=0
   for i in targets:
     f=i.find(target_to_push)
-    if f is 0:
+    if f == 0:
         #found it at start
         found=found+1
         t=i
@@ -61,14 +61,14 @@ def pack(pack_to_push,packs):
   found=0
   for i in packs:
     f=i.find(pack_to_push)
-    if f is 0:
+    if f == 0:
         p=i
         #found it at start
         found=found+1
   if found > 1:
         raise AmbiguousError("need more characters to distinguish the packs",pack_to_push)
         return None
-  if found is 0:
+  if found == 0:
         raise NotFoundError('no pack found',pack_to_push)
         return None
   return p

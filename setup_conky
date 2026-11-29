@@ -84,7 +84,7 @@ def __parse_screen_lines_stage2(screen_lines):
     layout=__prepare_layout_list(screen_lines)
     for i in range(len(layout)):
         for j in screen_lines[i]:
-            if j[0] is not " ":
+            if j[0] != " ":
                 d={}
                 words = j.split(" ")
                 output_name = words[0]

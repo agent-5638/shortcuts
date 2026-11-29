@@ -97,7 +97,7 @@ def __parse_screen_lines_stage2(screen_lines):
     layout=__prepare_layout_list(screen_lines)
     for i in range(len(layout)):
         for j in screen_lines[i]:
-            if j[0] is not " ":
+            if j[0] != " ":
                 d={}
                 words = j.split(" ")
                 output_name = words[0]
@@ -213,8 +213,8 @@ def is_conkys_with_same_config_near_position( conky_pos_list , conky_id, outp , 
             dlist = listdir(positionsdir)
         for i in dlist:
             p=i.find(str(outp)+ '_'+ str(align) + "_")
-            if not p is -1:
-                if i[p:].find("_"+str(hostname)) is not -1:
+            if p != -1:
+                if i[p:].find("_"+str(hostname)) != -1:
                     return True 
     return False
     

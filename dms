@@ -113,7 +113,7 @@ def init():
     parse_args()
 
     global dmesg_add_args
-    if not args.levels is 'all':
+    if args.levels != 'all':
         dmesg_add_args=['--level',args.levels]
     else:
         dmesg_add_args=[]
