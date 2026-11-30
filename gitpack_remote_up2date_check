@@ -1,22 +1,13 @@
-#!/bin/fish 
-set gitpack $argv[1]
+#!/bin/fish
+set -l gitpack $argv[1]
 echo checking gitpack: $gitpack
-gsp -f ~/.gitpacks/$gitpack  -C '\
-set -l local_head (git rev-parse --verify --quiet HEAD)
-and set -l github_head (git rev-parse --verify --quiet refs/remotes/github/(ghb))
-and test "$local_head" = "$github_head"
-and begin
-    echo -n 1b5b306d|xxd -p -r
-    echo -n (pwd)" = "
-    echo -n 1b5b306d1b5b33326d |xxd -p -r
-    echo "ok"
-    echo -n 1b5b306d|xxd -p -r
-end
-or begin
-    echo -n 1b5b306d|xxd -p -r
-    echo -n (pwd)
-    echo -n 1b5b306d1b5b33316d | xxd -p -r
-    echo " failed"
-    echo -n 1b5b306d|xxd -p -r
-end' \
-|grep -v 'bad revision'|rev|sort|rev
+gsp -f ~/.gitpacks/$gitpack -C '
+    printf "\n%s\n" "$PWD"
+    git status --short --branch --ignore-submodules=none
+    if git remote get-url origin >/dev/null 2>&1
+        printf "Commits absent from fetched origin branches:\n"
+        git --no-pager log --oneline --decorate HEAD --branches --not --remotes=origin --
+    else
+        printf "No origin remote configured.\n"
+    end
+'
