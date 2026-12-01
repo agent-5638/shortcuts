@@ -1,0 +1,9 @@
+#!/bin/sh
+path=$(dbus-send --session --print-reply \
+  --dest=org.kde.KIOFuse \
+  /org/kde/KIOFuse \
+  org.kde.KIOFuse.VFS.mountUrl \
+  string:"${1}" |
+  sed -n 's/^[[:space:]]*string "\(.*\)"/\1/p')
+
+echo "$path"

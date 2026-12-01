@@ -1,0 +1,80 @@
+#!/usr/bin/env python3
+import sys
+import html
+import tempfile
+import subprocess
+import os
+
+from reportlab.pdfgen import canvas
+from reportlab.lib.units import mm
+from reportlab.lib.styles import ParagraphStyle
+from reportlab.platypus import Paragraph
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
+
+text = sys.stdin.read().strip()
+if not text:
+    sys.exit(0)
+
+# Fixed label dimensions
+width_mm = 62.09
+height_mm = 20
+margin_mm = 3
+
+# Font limits
+max_font = 24
+min_font = 3
+
+pdfmetrics.registerFont(TTFont(
+    "DejaVu", "/usr/share/fonts/liberation-fonts/LiberationMono-Regular.ttf"
+))
+
+available_width = (width_mm - 2 * margin_mm) * mm
+available_height = (height_mm - 2 * margin_mm) * mm
+
+content = html.escape(text).replace("\n", "<br/>")
+
+# Find the largest font that fits
+paragraph = None
+content_height = 0
+
+for size10 in range(int(max_font * 10), int(min_font * 10) - 1, -1):
+    size = size10 / 10
+    style = ParagraphStyle(
+        "Label",
+        fontName="DejaVu",
+        fontSize=size,
+        leading=size * 1.15,
+        alignment=1
+    )
+
+    p = Paragraph(content, style)
+    _, h = p.wrap(available_width, 100000)
+
+    if h <= available_height:
+        paragraph = p
+        content_height = h
+        break
+
+if paragraph is None:
+    sys.exit("Text too long to fit on a 20 mm label")
+
+with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as f:
+    path = f.name
+
+try:
+    pdf = canvas.Canvas(
+        path, pagesize=(width_mm * mm, height_mm * mm)
+    )
+
+    y = (height_mm * mm - content_height) / 2
+    paragraph.drawOn(pdf, margin_mm * mm, y)
+    pdf.save()
+
+    subprocess.run([
+        "lp", "-d", "labelprinter",
+        "-o", "PageSize=Custom.62.09x20mm",
+        path
+    ], check=True)
+finally:
+    os.unlink(path)

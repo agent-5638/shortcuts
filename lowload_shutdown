@@ -1,0 +1,24 @@
+#!/bin/sh
+
+THRESHOLD="${THRESHOLD:-0.20}"
+MIN_IDLE="${MIN_IDLE:-1800}"   # seconds
+CHECK_EVERY="${CHECK_EVERY:-60}"
+
+idle=0
+while true; do
+    load="$(cut -d' ' -f1 /proc/loadavg)"
+
+    if awk "BEGIN { exit !($load < $THRESHOLD) }"; then
+        idle=$((idle + CHECK_EVERY))
+    else
+        idle=0
+    fi
+
+    if [ "$idle" -ge "$MIN_IDLE" ]; then
+        logger -t lowload-shutdown "loadavg $load below $THRESHOLD for $MIN_IDLE seconds; shutting down"
+        sudo /sbin/shutdown -h now
+        exit 0
+    fi
+
+    sleep "$CHECK_EVERY"
+done
