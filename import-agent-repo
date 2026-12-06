@@ -1,0 +1,47 @@
+#!/usr/bin/env fish
+
+function import_agent_repo -a account repo
+    if test (count $argv) -ne 2
+        printf 'Usage: %s HOST/OWNER REPO\n' (status filename) >&2
+        return 2
+    end
+    if not string match -qr '^[a-zA-Z0-9.-]+/[a-zA-Z0-9_-]+$' -- "$account"
+        printf 'Expected HOST/OWNER, got %s\n' "$account" >&2
+        return 2
+    end
+    if not string match -qr '^[a-zA-Z0-9_.-]+$' -- "$repo"; or contains -- "$repo" . ..
+        printf 'Invalid repository name: %s\n' "$repo" >&2
+        return 2
+    end
+
+    set -l dir "/var/src/$repo"
+    if test "$repo" = my-portage-repo
+        set dir /var/src/portage
+    end
+
+    set -l remote (string replace -- / - "$account")
+    set -l url "https://$account/$repo.git"
+
+    if test -e "$dir/.git"
+        if not git -C "$dir" remote get-url "$remote" >/dev/null 2>&1
+            git -C "$dir" remote add "$remote" "$url"; or return 1
+        end
+        git -C "$dir" fetch --no-tags "$remote"; or return 1
+    else
+        git clone --origin "$remote" "$url" "$dir"; or return 1
+        set -l branch (git -C "$dir" branch --show-current)
+        if test -n "$branch"
+            git -C "$dir" branch -m "$account/$branch"; or return 1
+        end
+    end
+
+    for branch in (git -C "$dir" for-each-ref --format='%(refname:lstrip=3)' "refs/remotes/$remote/")
+        test "$branch" = HEAD; and continue
+        set -l local_branch "$account/$branch"
+        if not git -C "$dir" show-ref --verify --quiet "refs/heads/$local_branch"
+            git -C "$dir" branch --track "$local_branch" "refs/remotes/$remote/$branch"
+        end
+    end
+end
+
+import_agent_repo $argv
