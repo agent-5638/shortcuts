@@ -106,6 +106,9 @@ class HostChecker():
     def get_hosts_online(self):
         return [self.hosts[i] for i in self.online]
 
+    def get_num_online(self):
+        return len(self.online)
+
     def get_hosts_online_and_ready2unlock(self):
         l=[]
         for i in range(self.lh):
