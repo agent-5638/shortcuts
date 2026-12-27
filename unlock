@@ -12,12 +12,11 @@ from time import time
 from subprocess import check_output
 
 def get_minimum_hosts_required(hc):
-    def _get_minimum_hosts_required(hc):
-        if TIMEOUT_WAITING_0 == inf:
-            return hc.get_num_hosts()
-        if TIMEOUT_WAITING_1 == inf:
-            return hc.get_num_hosts() - 1
-    return max(_get_minimum_hosts_required(), 2)
+    total = hc.get_num_hosts()
+    if TIMEOUT_WAITING_0 == inf:
+        return total
+    allowed_missing = 1 if TIMEOUT_WAITING_1 == inf else 2
+    return min(total, max(total - allowed_missing, 2))
 
 def read_hosts():
     with open('/etc/unlock-nodes') as f:
@@ -127,7 +126,7 @@ def main():
     # at or above minimum assume t0 is now
     minimum_hosts_required = get_minimum_hosts_required(hc)
     while hc.get_num_ready2unlock() == 0:
-        if hc.get_num_online() < minimum_hosts_required:
+        if len(hc.get_hosts_online()) < minimum_hosts_required:
             # wait forever
             sleep(1)
             hc.gather_data()
@@ -136,8 +135,14 @@ def main():
     t0=time()
     tp=t0
     if not args.no_waiting:
-        while     not (timeout_waiting_0(t0) and hc.get_num_not_read2unlock_nor_online() == 1) \
-              and not (timeout_waiting_1(t0) and hc.get_num_not_read2unlock_nor_online() == 2):
+        while True:
+            missing = hc.get_num_not_read2unlock_nor_online()
+            if missing == 0:
+                break
+            if missing == 1 and timeout_waiting_0(t0):
+                break
+            if missing == 2 and timeout_waiting_1(t0):
+                break
             # tell the user what is going on
             if time()-tp > 5:
                 timeoutmsg  = '' if timeout_waiting_0(t0) else f'(waiting {time_left_waiting_0(t0)}[s] for all nodes)'
@@ -157,8 +162,9 @@ def main():
         print(f"WARNING: online and ready to unlock: {hc.get_hosts_online_and_ready2unlock()}")
     if hc.get_num_not_read2unlock_nor_online() > 0:
         print(f"offline: {hc.get_hosts_not_ready_nor_online()}")
-    if len(hc.get_hosts_ready2unlock()) > 0:
-        print(f"going to unlock: {hc.get_hosts_ready2unlock()}")
+    if hc.get_num_ready2unlock() == 0:
+        return
+    print(f"going to unlock: {hc.get_hosts_ready2unlock()}")
     print([ i for i in filter(lambda j: j not in hc.online , hc.seems_ready2unlock)])
 
     # unlock
