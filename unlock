@@ -140,8 +140,14 @@ def main():
     t0=time()
     tp=t0
     if not args.no_waiting:
-        while     not (timeout_waiting_0(t0) and hc.get_num_not_read2unlock_nor_online() == 1) \
-              and not (timeout_waiting_1(t0) and hc.get_num_not_read2unlock_nor_online() == 2):
+        while True:
+            missing = hc.get_num_not_read2unlock_nor_online()
+            if missing == 0:
+                break
+            if missing == 1 and timeout_waiting_0(t0):
+                break
+            if missing == 2 and timeout_waiting_1(t0):
+                break
             # tell the user what is going on
             if time()-tp > 5:
                 timeoutmsg  = '' if timeout_waiting_0(t0) else f'(waiting {time_left_waiting_0(t0)}[s] for all nodes)'
