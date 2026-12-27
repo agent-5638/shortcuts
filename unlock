@@ -17,7 +17,8 @@ def get_minimum_hosts_required(hc):
             return hc.get_num_hosts()
         if TIMEOUT_WAITING_1 == inf:
             return hc.get_num_hosts() - 1
-    return max(_get_minimum_hosts_required(), 2)
+        return hc.get_num_hosts() - 2
+    return max(_get_minimum_hosts_required(hc), 2)
 
 def read_hosts():
     with open('/etc/unlock-nodes') as f:
