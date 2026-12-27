@@ -11,6 +11,14 @@ from time import sleep
 from time import time
 from subprocess import check_output
 
+def get_minimum_hosts_required(hc):
+    def _get_minimum_hosts_required(hc):
+        if TIMEOUT_WAITING_0 == inf:
+            return hc.get_num_hosts()
+        if TIMEOUT_WAITING_1 == inf:
+            return hc.get_num_hosts() - 1
+    return max(_get_minimum_hosts_required(), 2)
+
 def read_hosts():
     with open('/etc/unlock-nodes') as f:
         return [ i.strip() for i in f.read().strip().split('\n') ]
@@ -103,6 +111,8 @@ class HostChecker():
             if i in self.online and i in self.seems_ready2unlock:
                 l.append(self.hosts[i])
         return l
+    def get_num_hosts(self):
+        return len(self.hosts)
 
 def main():
     from argparse import ArgumentParser
@@ -112,10 +122,17 @@ def main():
     # gather data about state of the hosts
     hc = HostChecker(read_hosts())
     hc.gather_data()
-    # wait until the first host comes up
-    while not hc.get_num_ready2unlock() > 0:
-        sleep(1)
-        hc.gather_data()
+    # wait and get t0 , the time the first host waits for unlock
+    # below minimum wait forever
+    # at or above minimum assume t0 is now
+    minimum_hosts_required = get_minimum_hosts_required(hc)
+    while hc.get_num_ready2unlock() == 0:
+        if hc.get_num_online() < minimum_hosts_required:
+            # wait forever
+            sleep(1)
+            hc.gather_data()
+        else:
+            break
     t0=time()
     tp=t0
     if not args.no_waiting:
