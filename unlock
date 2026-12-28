@@ -175,6 +175,8 @@ def main():
     unlock_childs={}
     for h in hc.get_hosts_ready2unlock():
         unlock_childs.update({h:pexpect.spawn(f"ssh {h}-i",timeout=PEXPECT_TIMEOUT)})
+    if not unlock_childs:
+        return
     pw=get_key()
     for c in unlock_childs.values():
         try:
