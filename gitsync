@@ -1,0 +1,324 @@
+#!/usr/bin/env python3
+"""Manage same-named repositories and branches. Requires Python 3.9+ and Git."""
+import argparse
+import os
+import re
+import shlex
+import subprocess
+import sys
+from urllib.parse import unquote, urlsplit
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+ACTIONS = "list status clone fetch ff sync remote".split()
+
+
+def git(path, *parts, log=None, accept=(0,), data=None, code=False):
+    cmd = ["git", "--no-optional-locks", "-C", str(path), *parts]
+    read = (
+        parts[0] in {"check-ref-format", "ls-remote", "rev-parse", "status",
+                    "merge-base", "cat-file"}
+        or parts == ("remote",)
+        or parts[:2] == ("worktree", "list")
+        or (parts[:2] == ("symbolic-ref", "-q") and len(parts) == 3)
+    )
+    if args.dry_run and not read:
+        if log is None:
+            raise RuntimeError("missing log for dry-run command")
+        pipe = ""
+        if data:
+            pipe = shlex.join(["printf", r"%s\n", *data.splitlines()]) + " | "
+        log.append(pipe + shlex.join(cmd))
+        return ""
+    env = dict(os.environ, GIT_NO_LAZY_FETCH="1") if args.dry_run else None
+    p = subprocess.run(cmd, input=data or "", capture_output=True, text=True,
+                       errors="surrogateescape", env=env)
+    if p.returncode not in accept:
+        raise RuntimeError(p.stderr.strip() or f"git {parts[0]} failed ({p.returncode})")
+    return p.returncode if code else p.stdout.rstrip("\n")
+
+
+def repositories():
+    if args.file == "-":
+        lines = sys.stdin
+    elif args.file:
+        lines = Path(args.file).read_text().splitlines()
+    elif args.list_command:
+        result = subprocess.run([args.list_command, args.url], stdin=subprocess.DEVNULL,
+                                capture_output=True, text=True)
+        if result.returncode:
+            raise RuntimeError(result.stderr.strip() or "repository listing failed")
+        lines = result.stdout.splitlines()
+    else:
+        # Git advertises refs within a repository, not repositories under a URL.
+        if ":" not in args.url:
+            root = Path(args.url)
+        elif args.url.startswith("file://") and urlsplit(args.url).netloc in ("", "localhost"):
+            root = Path(unquote(urlsplit(args.url).path))
+        else:
+            raise ValueError("network URLs need -f FILE, -f - or --list-command PROGRAM")
+        for entry in sorted(root.iterdir()):
+            if not entry.is_dir() or not entry.name.endswith(args.suffix):
+                continue
+            if (entry / ".git").exists() or (
+                    (entry / "HEAD").is_file() and (entry / "objects").is_dir()):
+                yield entry.name.removesuffix(args.suffix)
+        return
+    for line in lines:
+        name = line.partition("#")[0].strip()
+        if name:
+            yield name
+
+
+def base(url):
+    if not url or url.startswith("-"):
+        raise ValueError("invalid base URL")
+    if ":" not in url:
+        return str(Path(url).expanduser().resolve())
+    return url.rstrip("/")
+
+
+def selected(url, log):
+    heads = {}
+    default = None
+    for line in git(".", "ls-remote", "--symref", url, "HEAD", "refs/heads/*").splitlines():
+        value, ref = line.split("\t")
+        if ref == "HEAD" and value.startswith("ref: refs/heads/"):
+            default = value.removeprefix("ref: refs/heads/")
+        elif ref.startswith("refs/heads/"):
+            heads[ref[11:]] = value
+    if args.all_branches:
+        return heads
+    if not args.branch and not default:
+        raise RuntimeError("no remote default branch advertised")
+    wanted = args.branch or [default]
+    for name in wanted:
+        if name not in heads:
+            log.append(f"{name} missing remotely")
+    return {name: heads[name] for name in wanted if name in heads}
+
+
+def fetch(log, path, url, heads, remote=None, *, status=False):
+    specs = []
+    for name in heads:
+        src = "refs/heads/" + name
+        if remote:
+            dst = f"refs/remotes/{remote}/{name}"
+            if name == "HEAD" or git(path, "symbolic-ref", "-q", dst, accept=(0, 1)):
+                raise RuntimeError(f"refusing symbolic destination {dst}")
+            specs.append(f"+{src}:{dst}")
+        else:
+            specs.append(src)
+    if specs:
+        options = ["--no-write-fetch-head", "--no-auto-maintenance"] if status else []
+        git(path, "fetch", *options, "--no-tags", "--no-prune", "--no-recurse-submodules",
+            "--refmap=", "--stdin", url, data="\n".join(specs) + "\n", log=log)
+
+
+def relation(db, local_sha, remote_sha):
+    if local_sha == remote_sha:
+        return "equal"
+    if args.dry_run and not git(db, "rev-parse", "--verify", "-q", remote_sha + "^{commit}",
+                               accept=(0, 1)):
+        return "needs fetch to compare" if local_sha else "create"
+    git(db, "cat-file", "-e", remote_sha + "^{commit}")
+    if not local_sha:
+        return "create"
+    for a, b, label in [(local_sha, remote_sha, "behind"), (remote_sha, local_sha, "ahead")]:
+        if git(db, "merge-base", "--is-ancestor", a, b, accept=(0, 1), code=True) == 0:
+            return label
+    return "diverged"
+
+
+def advance(path, heads, status, log):
+    current = git(path, "symbolic-ref", "-q", "HEAD", accept=(0, 1))
+    occupied = git(path, "worktree", "list", "--porcelain", "-z").split("\0")
+    common = path / git(path, "rev-parse", "--git-common-dir")
+    for directory in [common, *(common / "worktrees").glob("*")]:
+        for marker in ("rebase-merge/head-name", "rebase-apply/head-name", "BISECT_START"):
+            state_file = directory / marker
+            if state_file.is_file():
+                branch = state_file.read_text().strip().removeprefix("refs/heads/")
+                occupied.append("branch refs/heads/" + branch)
+    for name, remote_sha in heads.items():
+        ref = "refs/heads/" + name
+        local_sha = git(path, "rev-parse", "--verify", "-q", ref, accept=(0, 1))
+        state = relation(path, local_sha, remote_sha)
+        if status or state not in ("behind", "create"):
+            log.append(f"{name} {state}")
+            continue
+        if git(path, "symbolic-ref", "-q", ref, accept=(0, 1)):
+            log.append(f"{name} skipped symbolic branch")
+            continue
+        if ref == current:
+            busy = ("MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-apply",
+                    "rebase-merge", "sequencer", "BISECT_LOG")
+            if not local_sha or any((path / git(path, "rev-parse", "--git-path", f)).exists() for f in busy):
+                log.append(f"{name} skipped unborn or busy")
+                continue
+            if git(path, "status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=none"):
+                log.append(f"{name} skipped dirty")
+                continue
+            git(path, "-c", "merge.autoStash=false", "merge", "--ff-only",
+                "--no-overwrite-ignore", "--no-edit", remote_sha, log=log)
+        elif "branch " + ref in occupied:
+            log.append(f"{name} skipped other worktree")
+            continue
+        else:
+            git(path, "update-ref", "--no-deref", "-m", "gitsync fast-forward",
+                ref, remote_sha, local_sha or "", log=log)
+        log.append(f"{name} " + ("create" if not local_sha else "fast-forward"))
+
+
+def configure(log, path, remote, url, push):
+    if remote not in git(path, "remote").splitlines():
+        git(path, "remote", "add", remote, url, log=log)
+    for key, value in (("url", url), ("pushurl", push)):
+        git(path, "config", "--local", "--replace-all", f"remote.{remote}.{key}", value, log=log)
+
+
+def visit(name):
+    path = args.path / name
+    url = f"{args.url}/{name}{args.suffix}"
+    push = f"{args.push_url}/{name}{args.suffix}"
+    log = []
+    try:
+        if path.is_symlink():
+            raise ValueError("refusing symlink")
+        exists = path.exists()
+        if exists and not ((path / ".git").exists() and
+                           git(path, "rev-parse", "--show-toplevel") == str(path)):
+            raise ValueError("not a repository root")
+        for action in args.actions:
+            if action == "list":
+                log.append("present" if exists else "missing")
+                continue
+            if action == "clone" and exists:
+                log.append("already present")
+                continue
+            if not exists:
+                if action not in ("clone", "sync"):
+                    log.append("missing")
+                    continue
+                log.append("clone")
+                git(args.path, "clone", "--origin", args.remote, "--", url, name, log=log)
+                if push != url:
+                    git(path, "config", "--local", "--replace-all",
+                        f"remote.{args.remote}.pushurl", push, log=log)
+                if args.dry_run:
+                    if args.branch or args.all_branches:
+                        log.append("after clone check " + " ".join(selected(url, log)))
+                    continue
+                exists = True
+                if not (args.branch or args.all_branches):
+                    continue
+            if action == "remote":
+                configure(log, path, args.remote, url, push)
+                log.append(f"configure {args.remote} fetch={url} push={push}")
+                continue
+            heads = selected(url, log)
+            if not heads:
+                log.append("no matching branches")
+                continue
+            if action == "fetch":
+                fetch(log, path, url, heads, args.remote)
+                log.append("fetch " + " ".join(heads))
+            else:
+                status = action == "status"
+                if not (status and args.dry_run):
+                    fetch(log, path, url, heads, status=status)
+                advance(path, heads, status, log)
+    except (OSError, ValueError, RuntimeError) as error:
+        log.append(f"ERROR {error}")
+        return name, log, 1
+    return name, log, 0
+
+
+def main():
+    global args
+    parser = argparse.ArgumentParser(
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        description="""Manage repositories with matching local and remote names.
+
+Actions
+  list    Show which repositories exist locally.
+  status  Compare selected branches. Fetch objects into the local repository
+          without updating refs or FETCH_HEAD.
+  clone   Clone missing repositories. Skip existing ones.
+  fetch   Update selected remote-tracking refs under REMOTE.
+  ff      Fetch from URL and fast-forward same-named local branches.
+          Create missing branches. Preserve ahead and diverged branches.
+  sync    Clone missing repositories and run ff on existing ones.
+  remote  Create or repair REMOTE, replacing its fetch and push URLs.
+
+Only clone and sync create repositories. A clone checks out the default
+branch. With -a or -b it also creates the selected local branches.
+ff leaves the current branch selected and skips dirty or busy checkouts.""",
+        epilog="""Examples
+  gitsync sync https://git.example.org/team /var/src -f repos.txt -a -n
+  gitsync ff /srv/git /var/src -b main develop -j 4
+  echo demo | gitsync remote https://git.example.org/team /var/src -f - -r team
+
+Dry runs preview each action against the initial state. Discovery, including
+PROGRAM, still runs. Missing local history may prevent a full comparison.""")
+    parser.add_argument("action", help="one action or a comma-separated sequence, run in order")
+    parser.add_argument("url", help="source base URL or directory (URL/NAME.git)")
+    parser.add_argument("path", type=Path, help="existing local parent directory (PATH/NAME)")
+    parser.add_argument("--suffix", choices=(".git", ""), default=".git", metavar="SUFFIX",
+                        help="append .git (default) or use --suffix= for no suffix")
+    repos = parser.add_argument_group("repository selection",
+                                      "Local sources are scanned automatically. Network URLs require one option below.")
+    source = repos.add_mutually_exclusive_group()
+    source.add_argument("--list-command", metavar="PROGRAM",
+                        help="run PROGRAM URL and read one repository name per line")
+    source.add_argument("-f", "--file", help="read names without the suffix, one per line (- for stdin)")
+    parser.add_argument("-r", "--remote", default="origin",
+                        help="remote name for clone, fetch and remote (default origin)")
+    parser.add_argument("--push-url", help="push base for remote and new clones (default URL)")
+    branches = parser.add_argument_group("branch selection", "Defaults to each repository's remote HEAD.")
+    group = branches.add_mutually_exclusive_group()
+    group.add_argument("-a", "--all-branches", action="store_true", help="select all remote branches")
+    group.add_argument("-b", "--branch", nargs="+", help="select the named branches in each repository")
+    parser.add_argument("-n", "--dry-run", action="store_true",
+                        help="print modifying Git commands without running them")
+    parser.add_argument("-j", "--jobs", type=int, default=1,
+                        help="number of repositories to process concurrently (default 1)")
+    args = parser.parse_args()
+    for key in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR",
+                "GIT_OBJECT_DIRECTORY", "GIT_NAMESPACE"):
+        if key in os.environ:
+            parser.error(f"unset {key} before visiting multiple repositories")
+    args.actions = args.action.split(",")
+    if any(a not in ACTIONS for a in args.actions) or args.jobs < 1:
+        parser.error("invalid action or job count")
+    if not args.path.is_dir():
+        parser.error("PATH must be an existing directory")
+    args.path = args.path.resolve()
+    if not re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_.-]*", args.remote):
+        parser.error("invalid remote name")
+    try:
+        git(".", "check-ref-format", f"refs/remotes/{args.remote}/test")
+        args.url = base(args.url)
+        args.push_url = base(args.push_url or args.url)
+        names = list(dict.fromkeys(repositories()))
+    except (OSError, ValueError, RuntimeError) as error:
+        parser.error(str(error))
+    for name in names:
+        if not re.fullmatch(r"[\w.][\w.-]*", name) or name.lower() in (".", "..", ".git"):
+            parser.error(f"invalid repository name {name!r}")
+    if args.dry_run:
+        print("Dry run", file=sys.stderr)
+    errors = skipped = 0
+    with ThreadPoolExecutor(args.jobs) as pool:
+        for name, lines, error in pool.map(visit, names):
+            errors += error
+            for line in lines:
+                skipped += int(" skipped " in line or line.endswith((" diverged", " missing remotely")))
+                print(name, line, flush=True)
+    print(f"{'Preview: ' if args.dry_run else ''}{len(names)} repositories, "
+          f"{skipped} branches skipped/diverged, {errors} errors", file=sys.stderr)
+    return int(bool(errors))
+
+
+if __name__ == "__main__":
+    sys.exit(main())
